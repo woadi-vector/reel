@@ -1,0 +1,32 @@
+# --- secrets: NEVER commit these ---
+.env
+.env.*
+!.env.example
+
+# --- generated media / local outputs ---
+*.mp4
+*.wav
+*.webp
+*.mp3
+data/
+output/
+outputs/
+
+# --- python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+env/
+
+# --- os / editor cruft ---
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+PROJECT_LOG.md 

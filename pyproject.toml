@@ -1,0 +1,30 @@
+[project]
+name = "reel"
+version = "0.1.0"
+description = "Screenplay-to-previs pipeline: paste a scene, get provenance-tracked storyboard stills, animatics, and score on Backblaze B2."
+requires-python = ">=3.11"
+dependencies = [
+    # Genblaze umbrella pulls genblaze-core + genblaze-s3 (B2 storage).
+    "genblaze",
+    # GMICloud adapter: image, video, and chat() for shot breakdown.
+    "genblaze-gmicloud",
+    # Stability Audio for trailer score / ambient bed.
+    "genblaze-stability-audio",
+    # Minimal API + UI server.
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
+    "pydantic>=2.9",
+    # Parquet manifest index lives on the analytics sink; pandas to query it.
+    "pandas>=2.2",
+    "pyarrow>=18.0",
+]
+
+[project.optional-dependencies]
+# Swap-in alternatives if a GMICloud model is unavailable in your free tier.
+fallback = [
+    "genblaze-luma",      # video fallback (Dream Machine)
+    "genblaze-replicate", # image fallback (Flux / SDXL)
+]
+
+[tool.setuptools.packages.find]
+include = ["reel*"]
