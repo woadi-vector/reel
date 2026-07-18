@@ -1,66 +1,94 @@
 """
-Reel — Gallery UI server. Reads the finished scene from B2 and serves a viewing
-surface: shot board (stills), the assembled scene (video+score), provenance.
+Reel — Gallery UI server.
 
-B2 assets are PRIVATE, so this server proxies them (fetches with credentials,
-streams to the browser).
+Reads the finished scene from B2 and serves a viewing surface: shot board
+(stills), the assembled scene (video + score), provenance.
 
-Run:  python runreel.py ui.serve
+B2 assets are PRIVATE, so this server proxies them — fetches with credentials,
+streams to the browser. Nothing is publicly exposed.
+
+Deliberately does NOT import the generation pipeline: the gallery only READS,
+so it needs boto3 and nothing else. Keeps the deploy light and robust.
+
+Run locally:  python runreel.py ui.serve
+Deployed:     uvicorn ui.server:app --host 0.0.0.0 --port $PORT
 """
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
+import boto3
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, Response, JSONResponse
-
-from reel import config
-from reel.pipeline import _b2_client
 
 app = FastAPI(title="Reel")
 _UI = Path(__file__).parent / "index.html"
 
 
+# --- config straight from env (no pipeline import) ---------------------------
+
+def _env(name: str, default: str = "") -> str:
+    return os.environ.get(name, default)
+
+
+BUCKET = _env("B2_BUCKET", "jw-reel-previs")
+REGION = _env("B2_REGION", "us-east-005")
+PROJECT = _env("REEL_PROJECT", "carrier")
+DRAFT = _env("REEL_DRAFT", "v26")
+
+
+def _b2():
+    return boto3.client(
+        "s3",
+        endpoint_url=f"https://s3.{REGION}.backblazeb2.com",
+        aws_access_key_id=_env("B2_KEY_ID"),
+        aws_secret_access_key=_env("B2_APP_KEY"),
+        region_name=REGION,
+    )
+
+
 def _list(prefix: str):
-    resp = _b2_client().list_objects_v2(Bucket=config.BUCKET, Prefix=prefix)
+    resp = _b2().list_objects_v2(Bucket=BUCKET, Prefix=prefix)
     return sorted(o["Key"] for o in resp.get("Contents", []))
 
 
-def _get_bytes(key: str):
-    obj = _b2_client().get_object(Bucket=config.BUCKET, Key=key)
-    return obj["Body"].read(), obj.get("ContentType", "application/octet-stream")
-
+# --- routes ------------------------------------------------------------------
 
 @app.get("/")
 def home() -> FileResponse:
     return FileResponse(_UI)
 
 
+@app.get("/healthz")
+def healthz():
+    return {"ok": True, "bucket": BUCKET, "region": REGION}
+
+
 @app.get("/api/scene/{scene_id}")
 def scene(scene_id: str):
-    base = f"reel/{config.PROJECT}/{config.DRAFT}"
-    keys = _list(base + "/")
+    base = f"reel/{PROJECT}/{DRAFT}"
+    try:
+        keys = _list(base + "/")
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(500, f"could not read bucket: {e}")
 
     shots = []
     for k in keys:
         if k.endswith("/still.webp"):
-            shot_id = k.split("/")[-2]
             shots.append({
-                "shot_id": shot_id,
+                "shot_id": k.split("/")[-2],
                 "still": f"/api/asset?key={k}",
-                "provenance_key": f"{k.rsplit('/', 1)[0]}/provenance.json",
             })
     shots.sort(key=lambda s: s["shot_id"])
 
-    scene_video = None
     scene_key = f"{base}/scenes/{scene_id}.mp4"
-    if scene_key in keys:
-        scene_video = f"/api/asset?key={scene_key}"
+    scene_video = f"/api/asset?key={scene_key}" if scene_key in keys else None
 
     return JSONResponse({
-        "project": config.PROJECT,
-        "draft": config.DRAFT,
+        "project": PROJECT,
+        "draft": DRAFT,
         "scene_id": scene_id,
         "shots": shots,
         "scene_video": scene_video,
@@ -73,7 +101,9 @@ def asset(key: str):
     if not key.startswith("reel/"):
         raise HTTPException(400, "bad key")
     try:
-        data, ctype = _get_bytes(key)
+        obj = _b2().get_object(Bucket=BUCKET, Key=key)
+        data = obj["Body"].read()
+        ctype = obj.get("ContentType", "application/octet-stream")
     except Exception as e:  # noqa: BLE001
         raise HTTPException(404, f"not found: {e}")
     return Response(content=data, media_type=ctype)
