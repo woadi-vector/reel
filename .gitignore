@@ -30,3 +30,8 @@ Thumbs.db
 .idea/
 *.swp
 PROJECT_LOG.md 
+_asset.tmp
+_m.json
+_tmp_manifest.json
+manifest.json
+pre-upgrade-versions.txt
